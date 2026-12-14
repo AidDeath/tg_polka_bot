@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from .classify import Rules, apply_auto
+from .classify import Rules, apply_auto, category_hashtags, strip_category_hashtags
 from .fetch import domain_of, extract_urls, fetch_preview, normalize_url, url_hash
 from .repo import Repo
 from .ui import trunc
@@ -18,7 +18,8 @@ def spawn(coro) -> None:
 
 def create_text_item(repo: Repo, rules: Rules, uid: int, text: str) -> tuple[dict, bool]:
     """Сохраняет ссылку или заметку. Возвращает запись и признак, что она новая."""
-    urls = extract_urls(text)
+    clean = strip_category_hashtags(rules, text) or text
+    urls = extract_urls(clean)
     if urls:
         url = normalize_url(urls[0])
         existing = repo.get_item_by_hash(url_hash(url))
@@ -26,9 +27,9 @@ def create_text_item(repo: Repo, rules: Rules, uid: int, text: str) -> tuple[dic
             return existing, False
         # Если ссылка стоит первой строкой, заголовком станет название страницы.
         # Если сначала идёт текст, заголовком остаётся он.
-        first_line = text.strip().splitlines()[0] if text.strip() else ''
+        first_line = clean.strip().splitlines()[0] if clean.strip() else ''
         link_first = any(first_line.startswith(u) for u in urls)
-        body = text
+        body = clean
         for found in urls:
             body = body.replace(found, ' ')
         own = ' '.join(body.split())
@@ -39,13 +40,16 @@ def create_text_item(repo: Repo, rules: Rules, uid: int, text: str) -> tuple[dic
             url_hash=url_hash(url),
             domain=domain_of(url),
             title=title,
-            note=text,
+            note=clean,
             added_by=uid,
         )
     else:
-        first = text.strip().splitlines()[0]
-        iid = repo.add_item(kind='note', title=trunc(first, 120), note=text, added_by=uid)
+        first = clean.strip().splitlines()[0]
+        iid = repo.add_item(kind='note', title=trunc(first, 120), note=clean, added_by=uid)
     apply_auto(repo, rules, iid)
+    categories = category_hashtags(rules, text)
+    if categories:
+        repo.set_category(iid, categories[-1], 'hashtag')
     return repo.get_item(iid), True
 
 

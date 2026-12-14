@@ -16,7 +16,7 @@ FORGOTTEN_AFTER = 30 * 86400
 TICK = 60
 
 
-def build_digest(repo: Repo, uid: int) -> tuple[str, InlineKeyboardMarkup | None]:
+def build_digest(repo: Repo, uid: int) -> tuple[str, InlineKeyboardMarkup | None, bool]:
     unread = repo.list_ids('inbox', '', uid)
     oldest = list(reversed(unread))[:3]
     forgotten = repo.forgotten_item(now() - FORGOTTEN_AFTER)
@@ -33,8 +33,8 @@ def build_digest(repo: Repo, uid: int) -> tuple[str, InlineKeyboardMarkup | None
         lines += ['', f"🕰 Забытое: {esc(trunc(forgotten['title'], 80))} · {ago(forgotten['created_at'])}"]
         rows.append([InlineKeyboardButton(text='🕰 Открыть забытое', callback_data=f"o:{forgotten['id']}")])
     if not unread and not forgotten:
-        lines.append('Всё разобрано 🎉')
-    return '\n'.join(lines), (InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
+        return '', None, False
+    return '\n'.join(lines), (InlineKeyboardMarkup(inline_keyboard=rows) if rows else None), True
 
 
 async def _send(bot: Bot, chat_id: int, text: str, kb: InlineKeyboardMarkup | None = None) -> None:
@@ -61,8 +61,9 @@ async def tick(bot: Bot, repo: Repo, cfg: Settings) -> None:
     if local.hour >= cfg.digest_hour and repo.get_meta('digest_date') != today:
         repo.set_meta('digest_date', today)
         for user in repo.list_users():
-            text, kb = build_digest(repo, user['tg_id'])
-            await _send(bot, user['tg_id'], text, kb)
+            text, kb, has_items = build_digest(repo, user['tg_id'])
+            if has_items:
+                await _send(bot, user['tg_id'], text, kb)
 
 
 async def run_jobs(bot: Bot, repo: Repo, cfg: Settings) -> None:

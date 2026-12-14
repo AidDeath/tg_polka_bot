@@ -63,6 +63,25 @@ def hashtags(text: str) -> list[str]:
     return [m.group(1).casefold() for m in HASHTAG.finditer(text or '')]
 
 
+def category_hashtags(rules: Rules, text: str) -> list[str]:
+    found: list[str] = []
+    for tag in hashtags(text):
+        category = hashtag_category(rules, tag)
+        if category and category not in found:
+            found.append(category)
+    return found
+
+
+def strip_category_hashtags(rules: Rules, text: str) -> str:
+    """Убирает из текста хэштеги, которые обозначают категорию. Остальные оставляет."""
+    def replace(match: re.Match) -> str:
+        return ' ' if hashtag_category(rules, match.group(1)) else match.group(0)
+
+    cleaned = HASHTAG.sub(replace, text or '')
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned)
+    return cleaned.strip()
+
+
 def hashtag_category(rules: Rules, name: str) -> str | None:
     key = name.casefold().lstrip('#')
     for cat in rules.categories:

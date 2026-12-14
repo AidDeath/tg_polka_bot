@@ -202,8 +202,12 @@ async def apply_edit(
         await drop_aux(bot, repo, uid)
         await message.answer('Запись уже удалена.')
         return
-    repo.update_item(iid, title=trunc(text.strip().splitlines()[0], 120), note=text)
+    clean = strip_category_hashtags(rules, text) or text
+    repo.update_item(iid, title=trunc(clean.strip().splitlines()[0], 120), note=clean)
     apply_auto(repo, rules, iid)
+    categories = category_hashtags(rules, text)
+    if categories:
+        repo.set_category(iid, categories[-1], 'hashtag')
     auto_remind(repo, cfg, iid, text, uid)
     await drop_aux(bot, repo, uid)
     try:
@@ -339,16 +343,20 @@ async def on_media(message: Message, bot: Bot, repo: Repo, rules, cfg: Settings,
         return
     kind, file_id, name, label = media_info(message)
     caption = message.caption or ''
-    title = trunc(caption.splitlines()[0], 120) if caption.strip() else (name or label)
+    clean_caption = strip_category_hashtags(rules, caption) if caption.strip() else ''
+    title = trunc(clean_caption.splitlines()[0], 120) if clean_caption else (name or label)
     iid = repo.add_item(
         kind=kind,
         title=title,
-        note=caption,
+        note=clean_caption,
         file_id=file_id,
         file_name=name,
         added_by=user['tg_id'],
     )
     apply_auto(repo, rules, iid)
+    categories = category_hashtags(rules, caption)
+    if categories:
+        repo.set_category(iid, categories[-1], 'hashtag')
     apply_pending_category(repo, user['tg_id'], iid)
     if caption:
         auto_remind(repo, cfg, iid, caption, user['tg_id'])
