@@ -8,13 +8,13 @@ from aiogram.types import (
     BufferedInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    LinkPreviewOptions,
     Message,
     WebAppInfo,
 )
 
 from ..config import Settings
 from ..export import export_parts
+from ..qr import qr_png
 from ..web.server import versioned_url
 from ..repo import Repo, now
 from ..ui import esc
@@ -29,6 +29,21 @@ def create_web_link(repo: Repo, cfg: Settings, uid: int) -> str:
     repo.create_login_token(hashlib.sha256(token.encode()).hexdigest(), uid, WEB_LINK_TTL)
     base = versioned_url(cfg.miniapp_url).split('?')[0].rstrip('/')
     return f'{base}/auth/{token}'
+
+
+async def send_web_link(message: Message, repo: Repo, cfg: Settings, uid: int) -> None:
+    """Отправляет ссылку для входа в браузер и тот же адрес QR-кодом."""
+    link = create_web_link(repo, cfg, uid)
+    caption = (
+        '<b>Вход в браузере</b>\n'
+        'Ссылка на 10 минут, одноразовая. Наведи камеру на QR или открой ссылку:\n'
+        f'{esc(link)}\n\n'
+        'После входа браузер работает как обычное приложение.'
+    )
+    await message.answer_photo(
+        BufferedInputFile(qr_png(link), filename='web-login.png'),
+        caption=caption,
+    )
 
 HELP = """📚 <b>Полка</b>
 
@@ -51,7 +66,7 @@ HELP = """📚 <b>Полка</b>
 
 <b>Прочее</b>
 /stats · /export · /members
-/web — ссылка для входа в браузере
+/web — ссылка и QR для входа в браузере
 Inline: <code>@{bot} запрос</code> — поиск из любого чата"""
 
 OWNER_HELP = """
@@ -92,10 +107,7 @@ async def cmd_start(
         )
         return
     if arg == 'web' and cfg.miniapp_url:
-        await message.answer(
-            f'Вход в браузере (ссылка на 10 минут, одноразовая):\n{create_web_link(repo, cfg, tg.id)}',
-            link_preview_options=LinkPreviewOptions(is_disabled=True),
-        )
+        await send_web_link(message, repo, cfg, tg.id)
         return
     text = HELP + (OWNER_HELP if is_owner(user) else '')
     await message.answer(text.replace('{bot}', bot_username))
@@ -112,12 +124,7 @@ async def cmd_web(message: Message, repo: Repo, cfg: Settings, user: dict) -> No
     if not cfg.miniapp_url:
         await message.answer('Mini App не настроен: задай MINIAPP_URL в .env')
         return
-    link = create_web_link(repo, cfg, user['tg_id'])
-    await message.answer(
-        f'Ссылка для входа в браузере, 10 минут и одноразовая:\n{link}\n\n'
-        'После входа браузер работает как обычное приложение.',
-        link_preview_options=LinkPreviewOptions(is_disabled=True),
-    )
+    await send_web_link(message, repo, cfg, user['tg_id'])
 
 
 @router.message(Command('app'))

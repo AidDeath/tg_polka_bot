@@ -118,3 +118,40 @@ def test_used_token_without_session_is_rejected(repo):
             assert (await client.get(f'/auth/{raw}', allow_redirects=False)).status == 403
 
     asyncio.run(scenario())
+
+
+def test_qr_png_is_a_png():
+    from inboxbot.qr import qr_png
+
+    data = qr_png('https://example.ts.net/auth/abc')
+    assert data.startswith(b'\x89PNG\r\n\x1a\n')
+    assert len(data) > 100
+    assert data == qr_png('https://example.ts.net/auth/abc')
+    assert data != qr_png('https://example.ts.net/auth/xyz')
+
+
+def test_cmd_web_sends_qr_with_the_link(repo):
+    from inboxbot.config import Settings
+    from inboxbot.handlers.admin import cmd_web
+
+    class FakeMessage:
+        def __init__(self):
+            self.photos = []
+            self.texts = []
+
+        async def answer_photo(self, photo, caption='', **kwargs):
+            self.photos.append((photo, caption))
+
+        async def answer(self, text, **kwargs):
+            self.texts.append(text)
+
+    cfg = Settings(bot_token='x', miniapp_url='https://example.ts.net')
+    msg = FakeMessage()
+    asyncio.run(cmd_web(msg, repo, cfg, {'tg_id': 1}))
+
+    assert not msg.texts
+    assert len(msg.photos) == 1
+    photo, caption = msg.photos[0]
+    assert photo.filename == 'web-login.png'
+    assert photo.data.startswith(b'\x89PNG\r\n\x1a\n')
+    assert 'https://example.ts.net/auth/' in caption
