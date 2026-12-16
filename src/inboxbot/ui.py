@@ -54,6 +54,10 @@ def ago(ts: int) -> str:
     return f'{d // 86400} дн. назад'
 
 
+def fmt_date(ts: int) -> str:
+    return datetime.fromtimestamp(ts).strftime('%d.%m.%Y')
+
+
 def fmt_ts(ts: int) -> str:
     return datetime.fromtimestamp(ts).strftime('%d.%m %H:%M')
 
@@ -109,7 +113,7 @@ def card_text(
     if item['kind'] == 'album':
         meta.append(f'{files} шт.')
     meta.append(f'👤 {esc(adder)}')
-    meta.append(ago(item['created_at']))
+    meta.append(f"{fmt_date(item['created_at'])} · {ago(item['created_at'])}")
     lines.append(' · '.join(meta))
 
     if hidden:

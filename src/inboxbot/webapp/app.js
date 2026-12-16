@@ -30,6 +30,10 @@ function parseListHash(hash) {
   return { mode: m[1], arg: decodeURIComponent(m[2]) };
 }
 
+function dateOf(ts) {
+  return new Date(ts * 1000).toLocaleDateString('ru-RU');
+}
+
 function ago(ts) {
   const d = Date.now() / 1000 - ts;
   if (d < 3600) return `${Math.max(1, Math.floor(d / 60))} мин`;
@@ -101,7 +105,7 @@ function Card({ item, selecting, checked, onToggle }) {
     ${item.preview_kind === 'photo' ? html`<${Thumb} id=${item.id} />` : null}
     <div class="card-body">
       <div class="title">${selecting ? (checked ? '☑ ' : '☐ ') : ''}${KIND_ICON[item.kind] || '•'} ${item.title || '(без названия)'}</div>
-      <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${ago(item.created_at)} назад${item.kind === 'album' ? ` · ${item.files_count || ''}` : ''}</div>
+      <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${dateOf(item.created_at)} · ${ago(item.created_at)} назад</div>
       ${item.snippet ? html`<div class="snip">${item.snippet}</div>` : null}
       <div class="chips">${badges.map(b => html`<span class="badge">${b}</span>`)}</div>
     </div>`;
@@ -395,7 +399,7 @@ function ItemView({ id, meta, reload }) {
   return html`
     <main class="item">
       <h1>${KIND_ICON[item.kind] || '•'} ${item.title || '(без названия)'}</h1>
-      <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${ago(item.created_at)} назад</div>
+      <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${dateOf(item.created_at)} · ${ago(item.created_at)} назад</div>
       ${!hidden && item.url
         ? html`<a class="btn" href=${item.url} target="_blank" rel="noopener">🔗 Открыть оригинал</a>`
         : null}

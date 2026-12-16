@@ -293,3 +293,16 @@ def test_link_first_message_shows_url_in_note_text():
     inside = dict(base, url='https://example.com/b', note='Смотри https://example.com/b')
     text = card_text(inside, False, 'Ваня', '📥 Входящие')
     assert 'https://example.com/b' in text and 'Смотри' in text
+
+
+def test_card_shows_creation_date():
+    from inboxbot.ui import card_text, fmt_date
+
+    ts = 1765000000
+    item = {
+        'id': 1, 'kind': 'note', 'title': 'Задача', 'domain': None, 'content': '',
+        'description': '', 'note': 'Задача', 'url': None, 'category': None, 'category_src': None,
+        'starred': 0, 'status': 'inbox', 'remind_at': None, 'created_at': ts, 'password_hash': None,
+    }
+    text = card_text(item, False, 'Ваня', '📥 Разобрать')
+    assert fmt_date(ts) in text
