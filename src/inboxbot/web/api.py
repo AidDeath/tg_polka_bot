@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import io
 import mimetypes
 from collections import Counter
@@ -17,11 +19,12 @@ from ..locks import hash_password, is_valid_pin, verify_password
 from ..reminders import presets
 from ..repo import Repo, now
 from ..ui import SECRET_CATEGORY, trunc
-from .keys import BOT, REPO, RULES, TZ, USER
+from .keys import BOT, BOT_TOKEN, REPO, RULES, TZ, USER
 
 MODES = {'inbox', 'all', 'star', 'archive', 'cat', 'search'}
 MAX_PAGE = 50
 MAX_FILE = 20 * 1024 * 1024
+DOWNLOAD_TTL = 10 * 60
 MAX_NOTE = 4000
 FILE_TYPES = {
     'photo': 'image/jpeg',
@@ -264,6 +267,32 @@ def _file_of(repo: Repo, item: dict[str, Any], index: int) -> dict[str, Any] | N
     return None
 
 
+async def _file_response(
+    request: web.Request, item: dict[str, Any], file: dict[str, Any], index: int, attachment: bool = False
+) -> web.Response:
+    name = file['file_name'] or f"{file['kind']}-{item['id']}-{index}"
+    ctype = mimetypes.guess_type(name)[0] or FILE_TYPES.get(file['kind'], 'application/octet-stream')
+    disposition = 'attachment' if attachment else 'inline'
+    headers = {
+        'Content-Disposition': f"{disposition}; filename*=UTF-8''{quote(name)}",
+        'Cache-Control': 'private, max-age=3600',
+    }
+    if file.get('storage_path'):
+        return web.Response(body=storage.read(file['storage_path']), content_type=ctype, headers=headers)
+    bot = request.app[BOT]
+    if bot is None:
+        return err(503, 'загрузка файлов недоступна')
+    try:
+        tg_file = await bot.get_file(file['file_id'])
+    except TelegramBadRequest:
+        return err(404, 'файл недоступен в Telegram')
+    if tg_file.file_size and tg_file.file_size > MAX_FILE:
+        return err(413, 'файл больше 20 МБ, лимит Bot API')
+    buf = io.BytesIO()
+    await bot.download_file(tg_file.file_path, destination=buf)
+    return web.Response(body=buf.getvalue(), content_type=ctype, headers=headers)
+
+
 async def item_file(request: web.Request) -> web.Response:
     repo: Repo = request.app[REPO]
     item = _item_or_404(request)
@@ -276,34 +305,55 @@ async def item_file(request: web.Request) -> web.Response:
     file = _file_of(repo, item, index)
     if file is None:
         return err(404, 'файла нет')
-    name = file['file_name'] or f"{file['kind']}-{item['id']}-{index}"
-    ctype = mimetypes.guess_type(name)[0] or FILE_TYPES.get(file['kind'], 'application/octet-stream')
-    if file.get('storage_path'):
-        return web.Response(
-            body=storage.read(file['storage_path']),
-            content_type=ctype,
-            headers={'Content-Disposition': f"inline; filename*=UTF-8''{quote(name)}"},
-        )
-    bot = request.app[BOT]
-    if bot is None:
-        return err(503, 'загрузка файлов недоступна')
-    try:
-        tg_file = await bot.get_file(file['file_id'])
-    except TelegramBadRequest:
-        return err(404, 'файл недоступен в Telegram')
-    if tg_file.file_size and tg_file.file_size > MAX_FILE:
-        return err(413, 'файл больше 20 МБ, лимит Bot API')
-    buf = io.BytesIO()
-    await bot.download_file(tg_file.file_path, destination=buf)
+    return await _file_response(request, item, file, index)
 
-    return web.Response(
-        body=buf.getvalue(),
-        content_type=ctype,
-        headers={
-            'Content-Disposition': f"inline; filename*=UTF-8''{quote(name)}",
-            'Cache-Control': 'private, max-age=3600',
-        },
-    )
+
+def _download_sig(secret: str, iid: int, index: int, exp: int) -> str:
+    message = f'{iid}:{index}:{exp}'.encode()
+    return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+
+
+async def download_link(request: web.Request) -> web.Response:
+    """Короткоживущая ссылка на файл без заголовка Authorization.
+
+    Нужна для Telegram.WebApp.downloadFile: его скачивает сам клиент Telegram,
+    и он не умеет добавлять tma-заголовок (как и cookie в Mini App).
+    """
+    repo: Repo = request.app[REPO]
+    item = _item_or_404(request)
+    if item is None:
+        return err(404, 'файла нет')
+    try:
+        index = int(request.query.get('n', '0'))
+    except ValueError:
+        return err(400, 'n должно быть числом')
+    file = _file_of(repo, item, index)
+    if file is None:
+        return err(404, 'файла нет')
+    exp = int(now()) + DOWNLOAD_TTL
+    sig = _download_sig(request.app[BOT_TOKEN], item['id'], index, exp)
+    return web.json_response({'path': f'/dl/{item["id"]}/{index}?exp={exp}&sig={sig}', 'expires_at': exp})
+
+
+async def download_file(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
+    try:
+        iid = int(request.match_info['id'])
+        index = int(request.match_info['n'])
+        exp = int(request.query.get('exp', ''))
+        sig = request.query.get('sig', '')
+    except ValueError:
+        return err(403, 'ссылка недействительна')
+    expected = _download_sig(request.app[BOT_TOKEN], iid, index, exp)
+    if not sig or not hmac.compare_digest(expected, sig) or exp < now():
+        return err(403, 'ссылка недействительна или истекла')
+    item = repo.get_item(iid)
+    if item is None:
+        return err(404, 'файла нет')
+    file = _file_of(repo, item, index)
+    if file is None:
+        return err(404, 'файла нет')
+    return await _file_response(request, item, file, index, attachment=True)
 
 
 async def unlock_item(request: web.Request) -> web.Response:
@@ -551,6 +601,8 @@ def register(app: web.Application) -> None:
     app.router.add_patch(r'/api/items/{id:\d+}', patch_item)
     app.router.add_delete(r'/api/items/{id:\d+}', delete_item)
     app.router.add_get(r'/api/items/{id:\d+}/file', item_file)
+    app.router.add_get(r'/api/items/{id:\d+}/download-link', download_link)
+    app.router.add_get(r'/dl/{id:\d+}/{n:\d+}', download_file)
     app.router.add_post(r'/api/items/{id:\d+}/send', send_file_to_chat)
     app.router.add_post(r'/api/items/{id:\d+}/unlock', unlock_item)
     app.router.add_post(r'/api/items/{id:\d+}/lock', set_lock)

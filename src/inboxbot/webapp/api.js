@@ -27,6 +27,11 @@ export async function fileUrl(id, n = 0) {
   return URL.createObjectURL(await res.blob());
 }
 
+export async function fileDownloadPath(id, n = 0) {
+  const data = await api(`/api/items/${id}/download-link?n=${n}`);
+  return new URL(data.path, location.origin).href;
+}
+
 export async function uploadFile(file, text) {
   const form = new FormData();
   form.append('file', file);

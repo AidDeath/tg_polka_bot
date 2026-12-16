@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import htm from 'htm';
-import { api, fileUrl, uploadFile, tg, inTelegram, notify, confirmAsync } from './api.js';
+import { api, fileUrl, fileDownloadPath, uploadFile, tg, inTelegram, notify, confirmAsync } from './api.js';
 
 const html = htm.bind(h);
 
@@ -311,8 +311,23 @@ function MediaFile({ id, n, kind, name }) {
       notify(e.message);
     }
   };
+  const download = async e => {
+    const fileName = name || 'file';
+    // Встроенный просмотрщик Telegram (Mini App на ПК и в телефоне) не умеет
+    // скачивать blob-ссылки через download: просим клиент скачать по подписанной
+    // короткоживущей ссылке. В обычном браузере работает сама ссылка.
+    const native = inTelegram && typeof tg?.downloadFile === 'function'
+      && (!tg.isVersionAtLeast || tg.isVersionAtLeast('8.0'));
+    if (!native) return;
+    e.preventDefault();
+    try {
+      await tg.downloadFile({ url: await fileDownloadPath(id, n), file_name: fileName });
+    } catch (err) {
+      notify(err.message);
+    }
+  };
   return html`<div>
-    <a class="btn" href=${src} download=${name || 'file'}>⬇️ Скачать${name ? `: ${name}` : ''}</a>
+    <a class="btn" href=${src} download=${name || 'file'} onClick=${download}>⬇️ Скачать${name ? `: ${name}` : ''}</a>
     <button class="btn" onClick=${send}>📎 Отправить в чат${name ? `: ${name}` : ''}</button>
   </div>`;
 }

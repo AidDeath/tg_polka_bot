@@ -10,7 +10,7 @@ from ..classify import Rules, load_rules
 from ..repo import Repo
 from .api import err, register
 from .auth import InitDataError, validate_init_data
-from .keys import BOT, REPO, RULES, TZ, USER
+from .keys import BOT, BOT_TOKEN, REPO, RULES, TZ, USER
 from .ratelimit import RateLimiter
 
 log = logging.getLogger(__name__)
@@ -136,6 +136,7 @@ def create_app(
     app = web.Application(middlewares=[no_stale_cache, auth], client_max_size=MAX_BODY)
     app[REPO] = repo
     app[BOT] = bot
+    app[BOT_TOKEN] = bot_token
     app[RULES] = rules or load_rules()
     app[TZ] = tz
     app.router.add_get('/api/health', health)

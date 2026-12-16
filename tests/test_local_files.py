@@ -192,3 +192,36 @@ def test_on_media_stores_document_locally(repo):
     item = repo.get_item(iid)
     assert item['kind'] == 'document' and item['storage_path']
     assert storage.read(item['storage_path']) == b'PDFDATA'
+
+
+def test_signed_download_link_serves_file_without_auth_and_checks_signature(repo):
+    rel = storage.save(b'%PDF-1.4 signed', 'book.pdf')
+    iid = repo.add_item(
+        kind='document',
+        title='Книга',
+        file_id='tg1',
+        file_name='book.pdf',
+        storage_path=rel,
+        added_by=1,
+    )
+
+    async def scenario():
+        async with TestClient(TestServer(create_app(repo, TOKEN))) as client:
+            headers = {'Authorization': 'tma ' + init_data(1, int(time.time()))}
+            link = await client.get(f'/api/items/{iid}/download-link?n=0', headers=headers)
+            assert link.status == 200
+            path = (await link.json())['path']
+            assert path.startswith(f'/dl/{iid}/0?exp=')
+
+            # Ссылку открывает клиент Telegram, без заголовка авторизации.
+            got = await client.get(path)
+            assert got.status == 200
+            assert await got.read() == b'%PDF-1.4 signed'
+            assert 'attachment' in got.headers['Content-Disposition']
+
+            # Подпись привязана к записи и номеру файла, чужой/просроченный не пройдёт.
+            assert (await client.get(path.replace(f'/dl/{iid}/0', f'/dl/{iid}/1'))).status == 403
+            assert (await client.get(f'/dl/{iid}/0?exp=1&sig=bad')).status == 403
+            assert (await client.get(f'/api/items/{iid}/download-link?n=0')).status == 401
+
+    asyncio.run(scenario())
