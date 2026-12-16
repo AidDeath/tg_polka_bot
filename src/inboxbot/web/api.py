@@ -244,6 +244,8 @@ async def delete_item(request: web.Request) -> web.Response:
     if item['added_by'] != user['tg_id'] and user['role'] != 'owner':
         return err(403, 'удалить может автор или владелец')
     storage.delete(item['storage_path'])
+    for f in repo.list_files(item['id']):
+        storage.delete(f.get('storage_path'))
     repo.delete_item(item['id'])
     return web.Response(status=204)
 
@@ -379,7 +381,7 @@ async def send_file_to_chat(request: web.Request) -> web.Response:
         return err(404, 'файла нет')
     try:
         if file.get('storage_path'):
-            document = FSInputFile(storage.path(file['storage_path']), filename=file['file_name'])
+            document = FSInputFile(storage.path(file['storage_path']), filename=file['file_name'] or None)
             method = {'photo': 'send_photo', 'video': 'send_video', 'audio': 'send_audio'}.get(
                 file['kind'], 'send_document'
             )

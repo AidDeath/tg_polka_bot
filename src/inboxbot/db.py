@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS item_files (
     position  INTEGER NOT NULL,
     kind      TEXT NOT NULL,
     file_id   TEXT NOT NULL,
-    file_name TEXT
+    file_name TEXT,
+    storage_path TEXT
 );
 CREATE INDEX IF NOT EXISTS item_files_item ON item_files(item_id, position);
 
@@ -136,6 +137,9 @@ MIGRATIONS = {
         ('remind_item', 'INTEGER'),
         ('lock_item', 'INTEGER'),
         ('lock_mode', 'TEXT'),
+    ],
+    'item_files': [
+        ('storage_path', 'TEXT'),
     ],
     'items': [
         ('category', 'TEXT'),

@@ -151,12 +151,19 @@ class Repo:
     def add_files(self, iid: int, files: list[dict[str, Any]]) -> None:
         for pos, f in enumerate(files):
             self.c.execute(
-                'INSERT INTO item_files (item_id, position, kind, file_id, file_name) VALUES (?,?,?,?,?)',
-                (iid, pos, f['kind'], f['file_id'], f.get('file_name')),
+                'INSERT INTO item_files (item_id, position, kind, file_id, file_name, storage_path) '
+                'VALUES (?,?,?,?,?,?)',
+                (iid, pos, f['kind'], f['file_id'], f.get('file_name'), f.get('storage_path')),
             )
 
     def list_files(self, iid: int) -> list[dict[str, Any]]:
         return self._rows('SELECT * FROM item_files WHERE item_id=? ORDER BY position', (iid,))
+
+    def set_file_storage(self, iid: int, position: int, rel: str) -> None:
+        self.c.execute(
+            'UPDATE item_files SET storage_path=? WHERE item_id=? AND position=?',
+            (rel, iid, position),
+        )
 
     def delete_item(self, iid: int) -> None:
         self.c.execute('DELETE FROM items WHERE id=?', (iid,))

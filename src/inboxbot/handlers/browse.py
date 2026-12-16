@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from aiogram.filters import Command, CommandObject
 from aiogram.types import (
     CallbackQuery,
+    FSInputFile,
     InputMediaAudio,
     InputMediaDocument,
     InputMediaPhoto,
@@ -178,18 +179,34 @@ async def cmd_cancel(message: Message, bot: Bot, repo: Repo, user: dict) -> None
         await drop_aux(bot, repo, user['tg_id'])
 
 
+FILE_METHOD = {'photo': 'send_photo', 'video': 'send_video', 'audio': 'send_audio'}
+
+
 async def send_file(bot: Bot, chat_id: int, item: dict):
+    # Локальная копия (документы, книги, архивы) надёжнее файла в Telegram.
+    if item.get('storage_path'):
+        document = FSInputFile(storage.path(item['storage_path']), filename=item.get('file_name') or None)
+        method = FILE_METHOD.get(item['kind'], 'send_document')
+        return await getattr(bot, method)(chat_id, document)
     return await getattr(bot, f"send_{item['kind']}")(chat_id, item['file_id'])
 
 
 ALBUM_MEDIA = {'photo': InputMediaPhoto, 'video': InputMediaVideo, 'audio': InputMediaAudio}
 
 
+def _album_media(f: dict):
+    if f.get('storage_path'):
+        return InputMediaDocument(
+            media=FSInputFile(storage.path(f['storage_path']), filename=f.get('file_name') or None)
+        )
+    return ALBUM_MEDIA.get(f['kind'], InputMediaDocument)(media=f['file_id'])
+
+
 async def send_album(bot: Bot, chat_id: int, files: list[dict]) -> list[int]:
     sent: list[int] = []
     for start in range(0, len(files), 10):
         chunk = files[start : start + 10]
-        media = [ALBUM_MEDIA.get(f['kind'], InputMediaDocument)(media=f['file_id']) for f in chunk]
+        media = [_album_media(f) for f in chunk]
         messages = await bot.send_media_group(chat_id, media)
         sent += [m.message_id for m in messages]
     return sent
@@ -214,7 +231,7 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, cfg: Setti
         repo.set_aux(uid, await send_album(bot, cb.from_user.id, repo.list_files(iid)))
         await cb.answer()
         return
-    elif act == 'f' and item and item['file_id'] and item['kind'] in FILE_KINDS:
+    elif act == 'f' and item and (item['file_id'] or item.get('storage_path')) and item['kind'] in FILE_KINDS:
         sent = await send_file(bot, cb.from_user.id, item)
         repo.set_aux(uid, sent.message_id)
         await cb.answer()
@@ -239,6 +256,8 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, cfg: Setti
             await cb.answer('Удалить может автор или владелец', show_alert=True)
             return
         storage.delete(item['storage_path'])
+        for f in repo.list_files(iid):
+            storage.delete(f.get('storage_path'))
         repo.delete_item(iid)
     elif act == 's' and item:
         repo.update_item(iid, starred=0 if item['starred'] else 1)

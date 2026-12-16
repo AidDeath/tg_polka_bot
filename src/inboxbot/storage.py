@@ -3,6 +3,12 @@ import re
 from pathlib import Path
 
 MAX_UPLOAD = 20 * 1024 * 1024
+# Расширения медиа: такие файлы, даже присланные как документ, остаются в Telegram.
+MEDIA_SUFFIXES = {
+    '.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.svg', '.heic', '.avif', '.tif', '.tiff',
+    '.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.3gp',
+    '.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.flac', '.wma',
+}
 _root = Path('data/files')
 
 
@@ -15,6 +21,13 @@ def set_root(path: Path) -> None:
 def root() -> Path:
     _root.mkdir(parents=True, exist_ok=True)
     return _root
+
+
+def keep_locally(mime_type: str | None, file_name: str | None) -> bool:
+    """Документы, книги и архивы храним у себя; медиа остаётся в Telegram по file_id."""
+    if (mime_type or '').lower().startswith(('image/', 'video/', 'audio/')):
+        return False
+    return Path(file_name or '').suffix.lower() not in MEDIA_SUFFIXES
 
 
 def safe_name(name: str) -> str:

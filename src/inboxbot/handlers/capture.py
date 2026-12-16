@@ -9,7 +9,9 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, ReactionTypeEmoji
 
-from ..classify import apply_auto, hashtag_category
+from .. import storage
+from ..classify import apply_auto, category_hashtags, hashtag_category, strip_category_hashtags
+from ..export import download
 from ..locks import hash_password, is_valid_pin, verify_password
 from ..config import Settings
 from ..items import create_text_item, fetch_link, spawn
@@ -18,7 +20,7 @@ from ..reminders import parse_reminder
 from ..transcribe import MAX_SECONDS, transcribe_item
 from ..repo import Repo
 from ..ui import ago, esc, fmt_ts, read_page, refresh_stored, trunc
-from .browse import drop_aux, send_album
+from .browse import drop_aux, send_album, send_file
 
 log = logging.getLogger(__name__)
 router = Router(name='capture')
@@ -175,8 +177,8 @@ async def reveal_once(message: Message, bot: Bot, repo: Repo, item: dict) -> Non
     elif item['content']:
         text, kb = read_page(item, 0)
         await message.answer(text, reply_markup=kb)
-    elif item['file_id']:
-        await getattr(bot, f"send_{item['kind']}")(message.chat.id, item['file_id'])
+    elif item['file_id'] or item.get('storage_path'):
+        await send_file(bot, message.chat.id, item)
     else:
         body = (item['note'] or item['description'] or '').strip()
         await message.answer(esc(trunc(body, 3500)) or 'Содержимого нет.')
@@ -310,6 +312,38 @@ def media_info(m: Message) -> tuple[str, str, str | None, str]:
     return 'audio', m.audio.file_id, m.audio.file_name, (m.audio.title or 'Аудио')
 
 
+def wants_local_copy(document) -> bool:
+    """Документ (книга, архив, файл), а не медиа, и его можно скачать через Bot API."""
+    if document is None:
+        return False
+    return (
+        (document.file_size or 0) <= storage.MAX_UPLOAD
+        and storage.keep_locally(document.mime_type, document.file_name)
+    )
+
+
+async def store_document(bot: Bot, repo: Repo, iid: int, file_id: str, name: str | None) -> None:
+    """Кладёт присланный документ в локальное хранилище (медиа остаётся в Telegram)."""
+    data = await download(bot, file_id)
+    if not data:
+        return
+    rel = storage.save(data, name or f'document-{iid}')
+    repo.update_item(iid, storage_path=rel)
+    log.info('stored document for item %s', iid)
+
+
+async def store_album_documents(
+    bot: Bot, repo: Repo, iid: int, docs: list[tuple[int, str, str | None]]
+) -> None:
+    for pos, file_id, name in docs:
+        data = await download(bot, file_id)
+        if not data:
+            continue
+        rel = storage.save(data, name or f'document-{iid}-{pos + 1}')
+        repo.set_file_storage(iid, pos, rel)
+        log.info('stored document for item %s, file %s', iid, pos)
+
+
 async def flush_album(group_id: str, bot: Bot, repo: Repo, rules, uid: int) -> None:
     await asyncio.sleep(ALBUM_WAIT)
     parts = sorted(albums.pop(group_id, []), key=lambda m: m.message_id)
@@ -318,6 +352,11 @@ async def flush_album(group_id: str, bot: Bot, repo: Repo, rules, uid: int) -> N
         return
     caption = next((p.caption for p in parts if p.caption), '') or ''
     files = [{'kind': k, 'file_id': f, 'file_name': n} for k, f, n, _ in map(media_info, parts)]
+    docs = [
+        (pos, f['file_id'], f['file_name'])
+        for pos, (part, f) in enumerate(zip(parts, files))
+        if wants_local_copy(getattr(part, 'document', None))
+    ]
     title = trunc(caption.splitlines()[0], 120) if caption.strip() else f'Альбом из {len(files)}'
     iid = repo.add_item(kind='album', title=title, note=caption, added_by=uid)
     repo.add_files(iid, files)
@@ -325,6 +364,8 @@ async def flush_album(group_id: str, bot: Bot, repo: Repo, rules, uid: int) -> N
     apply_pending_category(repo, uid, iid)
     await parts[0].reply(f'✅ Сохранил альбом #{iid} ({len(files)} шт.)')
     spawn(ocr_item(bot, repo, iid))
+    if docs:
+        spawn(store_album_documents(bot, repo, iid, docs))
 
 
 def queue_album(message: Message, bot: Bot, repo: Repo, rules, uid: int) -> None:
@@ -365,3 +406,5 @@ async def on_media(message: Message, bot: Bot, repo: Repo, rules, cfg: Settings,
         spawn(ocr_item(bot, repo, iid))
     elif kind == 'voice' and message.voice.duration <= MAX_SECONDS:
         spawn(transcribe_item(bot, repo, iid))
+    elif wants_local_copy(getattr(message, 'document', None)):
+        spawn(store_document(bot, repo, iid, file_id, name))

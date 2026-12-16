@@ -311,7 +311,10 @@ function MediaFile({ id, n, kind, name }) {
       notify(e.message);
     }
   };
-  return html`<button class="btn" onClick=${send}>📎 Отправить в чат${name ? `: ${name}` : ''}</button>`;
+  return html`<div>
+    <a class="btn" href=${src} download=${name || 'file'}>⬇️ Скачать${name ? `: ${name}` : ''}</a>
+    <button class="btn" onClick=${send}>📎 Отправить в чат${name ? `: ${name}` : ''}</button>
+  </div>`;
 }
 
 function FilePreview({ item }) {

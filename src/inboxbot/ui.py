@@ -162,7 +162,7 @@ def card_kb(item: dict, read: bool, unlocked: bool = True) -> InlineKeyboardMark
         top.append(Btn(text='📖 Читать', callback_data=f'rd:{iid}:0'))
     if locked:
         pass
-    elif item['file_id'] or item['kind'] == 'album':
+    elif item['file_id'] or item.get('storage_path') or item['kind'] == 'album':
         top.append(Btn(text='📎 Файл', callback_data=f'c:f:{iid}'))
     if not locked and item['content']:
         pass
