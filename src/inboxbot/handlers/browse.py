@@ -58,7 +58,7 @@ async def drop_aux(bot: Bot, repo: Repo, uid: int) -> None:
 
 
 async def open_view(
-    message: Message, bot: Bot, repo: Repo, uid: int, mode: str, arg: str = '', pos: int = 0
+    message: Message, bot: Bot, repo: Repo, rules, uid: int, mode: str, arg: str = '', pos: int = 0
 ) -> None:
     await drop_aux(bot, repo, uid)
     old = repo.get_view(uid)
@@ -74,23 +74,23 @@ async def open_view(
 
 
 @router.message(Command('inbox'))
-async def cmd_inbox(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
-    await open_view(message, bot, repo, user['tg_id'], 'inbox')
+async def cmd_inbox(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> None:
+    await open_view(message, bot, repo, rules, user['tg_id'], 'inbox')
 
 
 @router.message(Command('all'))
-async def cmd_all(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
-    await open_view(message, bot, repo, user['tg_id'], 'all')
+async def cmd_all(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> None:
+    await open_view(message, bot, repo, rules, user['tg_id'], 'all')
 
 
 @router.message(Command('star'))
-async def cmd_star(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
-    await open_view(message, bot, repo, user['tg_id'], 'star')
+async def cmd_star(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> None:
+    await open_view(message, bot, repo, rules, user['tg_id'], 'star')
 
 
 @router.message(Command('archive'))
-async def cmd_archive(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
-    await open_view(message, bot, repo, user['tg_id'], 'archive')
+async def cmd_archive(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> None:
+    await open_view(message, bot, repo, rules, user['tg_id'], 'archive')
 
 
 @router.message(Command('cats'))
@@ -112,11 +112,11 @@ async def cmd_cat(message: Message, command: CommandObject, bot: Bot, repo: Repo
     if not repo.list_ids('cat', name, user['tg_id']):
         await message.answer(f'В категории «{name}» пока пусто. Список: /cats')
         return
-    await open_view(message, bot, repo, user['tg_id'], 'cat', name)
+    await open_view(message, bot, repo, rules, user['tg_id'], 'cat', name)
 
 
 @router.message(Command('s'))
-async def cmd_search(message: Message, command: CommandObject, bot: Bot, repo: Repo, user: dict) -> None:
+async def cmd_search(message: Message, command: CommandObject, bot: Bot, repo: Repo, rules, user: dict) -> None:
     query = (command.args or '').strip()
     if not query:
         await message.answer('Использование: <code>/s запрос</code>')
@@ -124,7 +124,7 @@ async def cmd_search(message: Message, command: CommandObject, bot: Bot, repo: R
     if not repo.search_ids(query):
         await message.answer('Ничего не нашёл.')
         return
-    await open_view(message, bot, repo, user['tg_id'], 'search', query)
+    await open_view(message, bot, repo, rules, user['tg_id'], 'search', query)
 
 
 @router.message(Command('later'))
@@ -279,14 +279,14 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, cfg: Setti
 
 
 @router.callback_query(F.data.startswith('o:'))
-async def open_item(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> None:
+async def open_item(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict) -> None:
     uid = user['tg_id']
     iid = int(cb.data.split(':')[1])
     if repo.get_item(iid) is None:
         await cb.answer('Запись не найдена', show_alert=True)
         return
     await cb.answer()
-    await open_view(cb.message, bot, repo, uid, 'item', str(iid))
+    await open_view(cb.message, bot, repo, rules, uid, 'item', str(iid))
 
 
 @router.callback_query(F.data.startswith(('rd:', 'rp:')))
